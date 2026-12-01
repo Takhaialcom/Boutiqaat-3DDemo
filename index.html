@@ -93,6 +93,21 @@
   .close{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;background:#fff;font-size:22px;z-index:3}
   @media(max-width:800px){.modal-box{grid-template-columns:1fr;grid-template-rows:55% 45%;height:92vh}.modal-info{padding:18px}}
 
+  .qr-box{background:#fff;width:min(380px,100%);padding:34px 28px 28px;text-align:center;position:relative}
+  .qr-brand{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.6px}
+  .qr-name{color:#555;font-size:13px;margin:4px 0 18px}
+  .qr-code{width:220px;height:220px;margin:0 auto 18px;border:1px solid var(--line);padding:10px;display:grid;place-items:center}
+  .qr-code svg,.qr-code img{width:100%;height:100%}
+  .qr-box h3{font-size:14px;text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px}
+  .qr-box p{font-size:12px;color:#555;line-height:1.6}
+  .qr-box .qr-small{color:var(--muted);margin-top:6px}
+  .modal-qr{display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);padding-top:14px;margin-top:10px}
+  .modal-qr .mini{width:96px;height:96px;flex:none}
+  .modal-qr .mini svg{width:100%;height:100%}
+  .modal-qr p{font-size:12px;color:#555;line-height:1.5}
+  .ar-big{display:none;margin-top:10px;height:50px;background:var(--black);color:#fff;border:0;font-weight:700;font-size:13px;letter-spacing:1px;text-transform:uppercase;animation:pulse 1.6s infinite}
+  .ar-big.show{display:block}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(17,17,17,.35)}50%{box-shadow:0 0 0 8px rgba(17,17,17,0)}}
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--black);color:#fff;padding:12px 20px;font-size:13px;transition:transform .25s;z-index:60}
   .toast.show{transform:translateX(-50%) translateY(0)}
 
@@ -158,8 +173,23 @@
   </div>
 </div>
 
+<!-- QR code for AR from desktop -->
+<div class="modal" id="qrModal" aria-hidden="true">
+  <div class="qr-box">
+    <button class="close" id="closeQr" aria-label="Close">×</button>
+    <div class="qr-brand" id="qrBrand"></div>
+    <div class="qr-name" id="qrName"></div>
+    <div class="qr-code" id="qrCode"></div>
+    <h3>Scan to view in your space</h3>
+    <p>Point your phone camera at the code, open the link, then tap <b>View in your space</b>.</p>
+    <p class="qr-small">Works on Android (ARCore) and iPhone / iPad (iOS 12+).</p>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
+<!-- QR code generator -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <!-- Google <model-viewer> -->
 <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"></script>
 <script>
@@ -290,10 +320,41 @@ function render(filter='all'){
 }
 render();
 
-// AR: launch on phones; on desktop explain
-function startAR(mv){
-  if(mv && mv.canActivateAR){ mv.activateAR(); }
-  else toast('Open this page on your phone to view the shoe in AR');
+// ---- AR + QR ----
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+                 (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+
+// Link the QR opens: this page + ?ar=<id>. If the page isn't hosted yet (opened as a file),
+// fall back to the product's own GitHub viewer page.
+function arLink(p){
+  if(location.protocol.startsWith('http')){
+    const u = new URL(location.href); u.hash=''; u.search=''; u.searchParams.set('ar', p.id);
+    return u.toString();
+  }
+  return p.viewer;
+}
+function qrSVG(text, cell=6){
+  if(typeof qrcode==='undefined') return '<p style="font-size:12px">QR unavailable – check connection</p>';
+  const q = qrcode(0,'M'); q.addData(text); q.make();
+  return q.createSvgTag({cellSize:cell, margin:0, scalable:true});
+}
+
+const qrModal = document.getElementById('qrModal');
+function openQR(p){
+  document.getElementById('qrBrand').textContent = p.brand;
+  document.getElementById('qrName').textContent = p.name;
+  document.getElementById('qrCode').innerHTML = qrSVG(arLink(p));
+  qrModal.classList.add('open'); qrModal.setAttribute('aria-hidden','false');
+}
+function closeQR(){ qrModal.classList.remove('open'); qrModal.setAttribute('aria-hidden','true'); }
+document.getElementById('closeQr').onclick = closeQR;
+qrModal.addEventListener('click', e=>{ if(e.target===qrModal) closeQR(); });
+
+// Phone → launch AR. PC → show QR code.
+function startAR(mv, p){
+  if(mv && mv.canActivateAR){ mv.activateAR(); return; }
+  if(isMobile){ toast('AR is not supported on this device / browser'); return; }
+  openQR(p);
 }
 
 // Filters
@@ -328,12 +389,13 @@ grid.addEventListener('click', e=>{
     toast(`${p.brand} – size ${size.textContent} added to bag`); return;
   }
   if(e.target.closest('.qv')) openModal(p);
-  if(e.target.closest('.ar')) startAR(card.querySelector('model-viewer'));
+  if(e.target.closest('.ar')) startAR(card.querySelector('model-viewer'), p);
 });
 
 // Quick view modal
 const modal = document.getElementById('modal'), mvModal = document.getElementById('modalViewer');
-function openModal(p){
+let currentP = null;
+function openModal(p, opts={}){
   mvModal.setAttribute('ios-src', p.viewer + 'model.usdz');
   mvModal.src = p.viewer + 'model.glb';
   document.getElementById('modalInfo').innerHTML = `
@@ -342,18 +404,29 @@ function openModal(p){
     ${priceHTML(p)}
     <p class="desc">${p.desc}</p>
     <div class="sizes">${p.sizes.map(s=>`<button>${s}</button>`).join('')}</div>
+    <button class="ar-big ${opts.fromQR?'show':''}">View in your space</button>
     <div class="row">
       <a href="#" class="ar-modal">View in AR</a>
       <a class="solid" href="${p.page}" target="_blank" rel="noopener">Shop now</a>
-    </div>`;
+    </div>
+    ${isMobile ? '' : `<div class="modal-qr"><div class="mini">${qrSVG(arLink(p),4)}</div>
+      <p><b>View in AR on your phone</b><br>Scan this code with your phone camera to place the shoe in your room.</p></div>`}`;
+  currentP = p;
   modal.classList.add('open'); modal.setAttribute('aria-hidden','false');
 }
 function closeModal(){ modal.classList.remove('open'); modal.setAttribute('aria-hidden','true'); }
 document.getElementById('closeModal').onclick = closeModal;
 modal.addEventListener('click', e=>{ if(e.target===modal) closeModal(); });
-document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeModal(); closeQR(); } });
+
+// Opened from a QR scan (?ar=<id>) → open that shoe with a big AR button (AR needs one tap)
+(function(){
+  const id = new URLSearchParams(location.search).get('ar');
+  const p = id && PRODUCTS.find(x=>x.id===id);
+  if(p) openModal(p, {fromQR:true});
+})();
 document.getElementById('modalInfo').addEventListener('click', e=>{
-  if(e.target.closest('.ar-modal')){ e.preventDefault(); startAR(mvModal); return; }
+  if(e.target.closest('.ar-modal') || e.target.closest('.ar-big')){ e.preventDefault(); startAR(mvModal, currentP); return; }
   const b = e.target.closest('.sizes button'); if(!b) return;
   b.parentNode.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
 });

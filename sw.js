@@ -19,7 +19,8 @@ function isHeavyAsset(url) {
   return url.pathname.endsWith('.glb') ||
          url.hostname === 'ajax.googleapis.com' ||          // model-viewer library
          url.hostname === 'fonts.googleapis.com' ||
-         url.hostname === 'fonts.gstatic.com';
+         url.hostname === 'fonts.gstatic.com' ||
+         url.hostname === 'cdn.jsdelivr.net';                // QR code library
 }
 
 self.addEventListener('fetch', (event) => {
